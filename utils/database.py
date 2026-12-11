@@ -98,6 +98,35 @@ def adicionar_transacao(
         return False
 
 
+TAMANHO_PAGINA_SUPABASE = 1000
+
+
+def _buscar_todas_transacoes(query):
+    """Consulta todas as páginas de transações no Supabase contornando o limite de 1000 linhas."""
+    todos_dados = []
+    inicio = 0
+
+    while True:
+        fim = inicio + TAMANHO_PAGINA_SUPABASE - 1
+        response = (
+            conn.table("transacoes")
+            .select(query)
+            .order("data", desc=True)
+            .order("id", desc=True)
+            .range(inicio, fim)
+            .execute()
+        )
+        dados_pagina = response.data or []
+        todos_dados.extend(dados_pagina)
+
+        if len(dados_pagina) < TAMANHO_PAGINA_SUPABASE:
+            break
+
+        inicio += TAMANHO_PAGINA_SUPABASE
+
+    return todos_dados
+
+
 @st.cache_data(ttl=60)
 def carregar_transacoes():
     """Carrega transações relacionadas e devolve um DataFrame indexado pela data."""
@@ -107,17 +136,15 @@ def carregar_transacoes():
             "id, data, descricao, valor, recorrente, tipo, "
             "categorias(nome), subcategorias(nome)"
         )
-        response = (
-            conn.table("transacoes").select(query).order("data", desc=True).execute()
-        )
+        dados = _buscar_todas_transacoes(query)
 
-        if not response.data:
+        if not dados:
             logger.info("Nenhuma transação encontrada.")
             return pd.DataFrame()
 
         # Transformar os dados aninhados do Supabase em colunas planas para o DataFrame
         df_list = []
-        for item in response.data:
+        for item in dados:
             flat_item = {
                 "id": item["id"],
                 "data": item["data"],
